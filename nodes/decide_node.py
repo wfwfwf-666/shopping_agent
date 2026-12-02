@@ -34,7 +34,7 @@ async def decide_node(state: OverAllState) -> dict:
             second = ranked[1]
             second_price = compute(second)
             gap = second_price["final"] - best_price["final"]
-            parts.append(f"备选 {second['name']}，到手 ¥{second_price['final']}（贵 ¥{gap}）")
+            parts.append(f"备选 {second['name']}，参考价约 ¥{second_price['final']}（贵 ¥{gap}）")
 
         review_text = evaluations.get(best["id"])
         if review_text:

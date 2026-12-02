@@ -2,7 +2,7 @@
 
 基于 LangGraph 的购物决策助手：说一句需求，得到带理由的推荐。
 
-![架构](shopping_graph.png)
+![架构](graph.png)
 
 ## 能做什么
 

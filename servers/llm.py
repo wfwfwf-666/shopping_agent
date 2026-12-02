@@ -9,7 +9,7 @@ from functools import cache
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
-from state import PriceQuote, Requirement, ProductList
+from state import PickList, Requirement
 
 load_dotenv(override=True)
 
@@ -24,7 +24,7 @@ def _deepseek(temperature: float = 0) -> ChatOpenAI:
         base_url=DEEPSEEK_API_BASE,
         temperature=temperature,
         timeout=45,
-        max_retries=1,
+        max_retries=3,
     )
 
 
@@ -35,16 +35,18 @@ def get_supervisor() -> ChatOpenAI:
 
 
 @cache
+def get_worker() -> ChatOpenAI:
+    """子 Agent 使用的模型（会自己决定调哪个工具）。"""
+    return _deepseek(0.1)
+
+
+@cache
 def get_parser_chain():
     """需求解析：话 -> Requirement。"""
     return _deepseek(0).with_structured_output(Requirement, method="function_calling")
 
 
 @cache
-def get_price_chain():
-    """价格抽取：搜索结果 -> PriceQuote。"""
-    return _deepseek(0).with_structured_output(PriceQuote, method="function_calling")
-
-@cache
-def get_product_chain():
-    return _deepseek(0).with_structured_output(ProductList, method="function_calling")
+def get_pick_list_chain():
+    """一次挑出所有同型号的候选。"""
+    return _deepseek(0).with_structured_output(PickList, method="function_calling")

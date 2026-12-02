@@ -19,6 +19,7 @@ async def filter_node(state: OverAllState) -> dict:
     req = state.get("requirement") or {}
     offers = state.get("offers") or []
     budget = req.get("budget")
+    min_budget = req.get("min_budget")
     hard_specs = req.get("hard_specs") or {}
 
     kept = []
@@ -31,6 +32,8 @@ async def filter_node(state: OverAllState) -> dict:
             reason = "缺货"
         elif budget and final_price(item) > budget:
             reason = "超预算"
+        elif min_budget and final_price(item) < min_budget:
+            reason = "低于价格下限"
         else:
             bad = unmatched_spec(item, hard_specs) if item.get("specs") else None
             if bad:

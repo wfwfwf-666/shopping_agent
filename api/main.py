@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,15 +11,15 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 from graph import DB_URI, build_graph
+from servers.tracing import trace_config
 
 HERE = Path(__file__).resolve().parent
 
 STEPS = {
     "parser": "解析需求",
     "supervisor_node": "主管判断",
-    "transfer_to_price": "查询价格",
+    "transfer_to_product": "查询商品",
     "transfer_to_reset": "查询口碑",
-    "transfer_to_pipeline": "开始挑选",
     "pipeline_filter": "硬性过滤",
     "pipeline_evaluate": "查询评测",
     "pipeline_finance": "财务核算",
@@ -31,16 +32,25 @@ class ChatIn(BaseModel):
     message: str
 
 
+# api/main.py
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用启动时打开 PG 检查点，运行期间一直保持。"""
-    if not DB_URI:
-        raise RuntimeError("DB_URI 未配置，检查 .env")
-
     async with AsyncPostgresSaver.from_conn_string(DB_URI) as saver:
         await saver.setup()
         app.state.graph = build_graph(checkpointer=saver)
-        yield
+
+        from servers.price_mcp import close_tools, get_tools
+        t = time.time()
+        try:
+            await get_tools()
+            print(f"[warmup] MCP 就绪 {time.time()-t:.1f}s")
+        except Exception as e:
+            print(f"[warmup] 失败: {type(e).__name__}")
+
+        try:
+            yield
+        finally:
+            await close_tools()
 
 
 app = FastAPI(title="购物决策助手", lifespan=lifespan)
@@ -61,8 +71,11 @@ def describe(node: str, update: dict) -> str:
         req = update.get("requirement") or {}
         budget = req.get("budget")
         return f"预算 {budget if budget else '不限'}，品类 {req.get('category', 'other')}"
-    if node == "transfer_to_pipeline":
-        return f"找到 {len(update.get('offers') or [])} 款候选"
+    if node == "transfer_to_product":
+        offers = update.get("offers") or []
+        if offers:
+            return f"找到 {len(offers)} 款"
+        return "已返回结果"
     if node == "pipeline_filter":
         r = update.get("filter_report") or {}
         return f"{r.get('input', 0)} 款筛到 {r.get('kept', 0)} 款"
@@ -74,7 +87,7 @@ def describe(node: str, update: dict) -> str:
     if node == "pipeline_decide":
         d = update.get("decision") or {}
         return "已生成推荐" if d.get("ok") else "没有符合条件的商品"
-    if node in ("transfer_to_price", "transfer_to_reset"):
+    if node == "transfer_to_reset":
         return "已返回结果"
     return ""
 
@@ -85,7 +98,11 @@ def sse(payload: dict) -> str:
 
 async def stream_chat(session_id: str, text: str):
     """同一个 session_id 就是同一个 thread_id，历史由 PG 自动恢复。"""
-    config = {"configurable": {"thread_id": session_id}}
+    config = {
+        "configurable": {"thread_id": session_id},
+        # 回调会往下传给每个节点里的模型调用
+        **trace_config(),
+    }
     answer = ""
 
     try:
@@ -108,7 +125,9 @@ async def stream_chat(session_id: str, text: str):
                     "detail": describe(node, update),
                 })
     except Exception as e:
-        yield sse({"type": "error", "content": f"{type(e).__name__}: {e}"})
+        print(f"[chat] 失败: {type(e).__name__} - {e}")
+        yield sse({"type": "error",
+                   "content": "服务暂时不可用，请稍后再试"})
         return
 
     yield sse({"type": "answer", "content": answer or "（没有生成回答）"})

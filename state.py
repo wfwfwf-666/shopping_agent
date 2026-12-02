@@ -9,7 +9,16 @@ class Requirement(BaseModel):
         None,
         description="预算上限，单位元。用户说五千/5k 要换算成 5000",
     )
-    category: Literal["phone", "laptop", "headphone", "tablet", "other"] = "other"
+    min_budget: float | None = Field(
+        None,
+        description="价格下限，单位元。用户说「400以上」「不低于500」时填 400/500，没提到就留空",
+    )
+    category: Literal["phone", "laptop", "headphone", "tablet", "keyboard","mouse","other"] = "other"
+    category_cn: str = Field(
+        default="",
+        description="品类的中文说法，直接用用户原话里的词，如 鼠标、机械键盘、显示器。"
+                    "没有明确品类时留空。",
+    )
     product: str | None = Field(
         None,
         description="用户明确提到的具体商品或型号，如 iPhone 16 Pro、小米15。没提到就留空",
@@ -49,14 +58,9 @@ class OverAllState(MessagesState):
     budget_plan: dict
 
 
-#检索信息
-class ProductItem(BaseModel):
-    name: str = Field(description="完整型号，如 华硕天选4 锐龙版 RTX4060")
-    price: float = Field(description="价格，单位元")
-    platform: str = Field(default="", description="平台或店铺")
-    source: str = Field(default="", description="来源链接")
-    specs: dict[str, str] = Field(default_factory=dict, description="材料里提到的规格")
-
-
-class ProductList(BaseModel):
-    products: list[ProductItem] = Field(default_factory=list)
+class PickList(BaseModel):
+    indices: list[int] = Field(
+        default_factory=list,
+        description="所有和用户所问属于同一型号的候选编号；没有匹配时返回空列表",
+    )
+    reason: str = Field(default="", description="一句话说明筛选依据")

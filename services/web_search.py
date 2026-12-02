@@ -26,6 +26,7 @@ async def get_tools():
 
 async def search_web(query: str, max_results: int = 4) -> str:
     """联网搜索，返回整理好的文本。失败返回空字符串，不抛异常。"""
+    #防止联网失败
     try:
         tools = await get_tools()
         search = next(t for t in tools if t.name == "web_search")
